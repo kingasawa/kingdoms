@@ -27,7 +27,8 @@ export const AMP_BOTTOM      = 0;     // tile underside stays flat, like the top
 
 export const AO_BOTTOM = 0.35; // darken grass/dirt seam by 35% (baked vertex AO)
 
-export const WAVE = { frequency: 4, segments: 8 } as const;
+// segments: 1 → tiles render flat (no wavy edge), far fewer triangles.
+export const WAVE = { frequency: 4, segments: 1 } as const;
 
 type Props = Omit<ThreeElements['group'], 'children'> & {
   color?: string;

@@ -2,10 +2,14 @@ import { useFrame, useThree } from '@react-three/fiber/native';
 import * as THREE from 'three';
 
 // Fixed isometric pitch — never changes (no vertical rotation / flip / roll).
-export const PITCH = THREE.MathUtils.degToRad(35);
+// Township-style: shallow elevation (~30°) so building fronts read clearly and
+// the world feels tilted rather than top-down.
+export const PITCH = THREE.MathUtils.degToRad(30);
 
-export const ZOOM_MIN = 10;
-export const ZOOM_MAX = 40;
+// Township uses a narrow FOV (near-orthographic), so the camera sits far back.
+// ZOOM_MIN = 6: closest zoom; ZOOM_MAX = 20: furthest (also the load/default framing).
+export const ZOOM_MIN = 6;
+export const ZOOM_MAX = 20;
 
 const tmpDir = new THREE.Vector3();
 

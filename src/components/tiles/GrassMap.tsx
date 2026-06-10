@@ -155,12 +155,12 @@ export function GrassMap({ cols = 10, rows = 10, ...props }: Props) {
 
   return (
     <group {...props}>
-      <mesh castShadow receiveShadow geometry={bodies}>
-        <meshStandardMaterial vertexColors />
+      <mesh geometry={bodies}>
+        <meshLambertMaterial vertexColors />
       </mesh>
       {stones && (
-        <mesh castShadow geometry={stones}>
-          <meshStandardMaterial vertexColors flatShading roughness={0.9} />
+        <mesh geometry={stones}>
+          <meshLambertMaterial vertexColors flatShading />
         </mesh>
       )}
     </group>
