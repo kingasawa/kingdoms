@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import * as THREE from 'three';
 
 import { TOTAL_H } from '@/components/tiles/GrassTile';
+import { type Rng, makeRng, randomRange, randomSign } from '@/game/random';
 
 // Grey stone formation; gold only as solid blocks/chunks (no painted veins).
 // Same stone tones as StoneMine so the two mines match.
@@ -44,7 +45,7 @@ function makeChunk(seed: number): THREE.BufferGeometry {
 }
 
 /** Per-face stone colour: geological layering by height + gold veins in cracks. */
-function colorStone(g: THREE.BufferGeometry) {
+function colorStone(g: THREE.BufferGeometry, rng: Rng) {
   const pos = g.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
   g.computeBoundingBox();
@@ -59,7 +60,7 @@ function colorStone(g: THREE.BufferGeometry) {
     const ly = (cen.y - minY) / span;                       // 0 bottom → 1 top
     const band = 0.5 + 0.5 * Math.sin(cen.y * 6.0);          // strata lines
     col.copy(DARK_STONE).lerp(STONE_HI, Math.min(1, ly * 0.6 + band * 0.25));
-    col.offsetHSL(0, 0, (Math.random() - 0.5) * 0.04);
+    col.offsetHSL(0, 0, (rng() - 0.5) * 0.04);
     for (let k = 0; k < 3; k++) {
       colors[(f + k) * 3] = col.r;
       colors[(f + k) * 3 + 1] = col.g;
@@ -70,11 +71,11 @@ function colorStone(g: THREE.BufferGeometry) {
 }
 
 /** Solid vertex colour (gold chunks / crystals), with tiny grain. */
-function colorSolid(g: THREE.BufferGeometry, base: THREE.Color) {
+function colorSolid(g: THREE.BufferGeometry, base: THREE.Color, rng: Rng) {
   const pos = g.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
-    col.copy(base).offsetHSL(0, 0, (Math.random() - 0.5) * 0.05);
+    col.copy(base).offsetHSL(0, 0, (rng() - 0.5) * 0.05);
     colors[i * 3] = col.r;
     colors[i * 3 + 1] = col.g;
     colors[i * 3 + 2] = col.b;
@@ -83,7 +84,7 @@ function colorSolid(g: THREE.BufferGeometry, base: THREE.Color) {
 }
 
 /** Gravel floor that fades to grass at the edges (vertex colours). */
-function buildFloorGeo(): THREE.BufferGeometry {
+function buildFloorGeo(rng: Rng): THREE.BufferGeometry {
   const geo = new THREE.PlaneGeometry(COLS, ROWS, 14, 20);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
@@ -92,9 +93,9 @@ function buildFloorGeo(): THREE.BufferGeometry {
   const rings: { x: number; y: number; r: number }[] = [];
   for (let i = 0; i < 12; i++) {
     rings.push({
-      x: (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 0.4) * hx,
-      y: (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 0.4) * hy,
-      r: 0.3 + Math.random() * 0.5,
+      x: randomSign(rng) * randomRange(rng, 0.6, 1.0) * hx,
+      y: randomSign(rng) * randomRange(rng, 0.6, 1.0) * hy,
+      r: randomRange(rng, 0.3, 0.8),
     });
   }
   for (let i = 0; i < pos.count; i++) {
@@ -109,7 +110,7 @@ function buildFloorGeo(): THREE.BufferGeometry {
       if (d2 < ring.r * ring.r) edge += (1 - Math.sqrt(d2) / ring.r) * 0.6;
     }
     col.copy(GRASS_BLEND).lerp(GRAVEL, 1 - smooth(0.5, 0.9, edge));
-    col.offsetHSL(0, 0, (Math.random() - 0.5) * 0.05);
+    col.offsetHSL(0, 0, (rng() - 0.5) * 0.05);
     colors[i * 3] = col.r;
     colors[i * 3 + 1] = col.g;
     colors[i * 3 + 2] = col.b;
@@ -141,7 +142,8 @@ function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 }
 
 /** Build the whole deposit as ONE merged, vertex-coloured geometry. */
-function buildGoldDepositGeo(): THREE.BufferGeometry {
+function buildGoldDepositGeo(seed: string): THREE.BufferGeometry {
+  const rng = makeRng(`${seed}:gold-mine-deposit`);
   const parts: THREE.BufferGeometry[] = [];
   const push = (g: THREE.BufferGeometry) => {
     const ng = g.index ? g.toNonIndexed() : g;
@@ -152,15 +154,15 @@ function buildGoldDepositGeo(): THREE.BufferGeometry {
   // --- central stone formation: 3 angular chunks, offset & non-uniform (asymmetric) ---
   let g = makeChunk(1.0);
   g.scale(0.82, 0.9, 0.74); g.rotateY(0.6); g.translate(0.06, 0.62, -0.12);
-  colorStone(g); push(g);
+  colorStone(g, rng); push(g);
 
   g = makeChunk(2.3);
   g.scale(0.6, 0.66, 0.56); g.rotateY(-0.4); g.rotateZ(0.2); g.translate(-0.55, 0.44, 0.22);
-  colorStone(g); push(g);
+  colorStone(g, rng); push(g);
 
   g = makeChunk(3.7);
   g.scale(0.5, 0.5, 0.5); g.rotateY(1.2); g.translate(0.52, 0.34, 0.3);
-  colorStone(g); push(g);
+  colorStone(g, rng); push(g);
 
   // --- gold blocks emerging from the rock: tapered prisms (trapezoid solids,
   //     flat tops, wider base) — NOT pointed spikes / flat triangles ---
@@ -170,7 +172,7 @@ function buildGoldDepositGeo(): THREE.BufferGeometry {
   ) => {
     const cg = new THREE.CylinderGeometry(rTop, rBot, h, sides);
     cg.rotateZ(rz); cg.rotateX(rx); cg.translate(px, py, pz);
-    colorSolid(cg, GOLD_BRIGHT); push(cg);
+    colorSolid(cg, GOLD_BRIGHT, rng); push(cg);
   };
   // Laid DOWN (axis ≈ horizontal) and partly embedded, like ore blocks resting on rock.
   goldBlock(0.1, 0.19, 0.6, 0.05, 1.2, 0.06, Math.PI / 2 + 0.12, 0.2);          // lying across the top
@@ -181,26 +183,26 @@ function buildGoldDepositGeo(): THREE.BufferGeometry {
   // prism (trapezoid block). Random orientation → varied silhouette.
   const addGoldPiece = (x: number, y: number, z: number, size: number, seed: number) => {
     let g: THREE.BufferGeometry;
-    if (Math.random() < 0.5) {
+    if (rng() < 0.5) {
       g = makeChunk(seed);
       g.scale(size, size * 0.9, size); // rounded
     } else {
-      const sides = Math.random() < 0.5 ? 4 : 6;
+      const sides = rng() < 0.5 ? 4 : 6;
       g = new THREE.CylinderGeometry(size * 0.55, size * 0.95, size * 1.7, sides); // trapezoid block
     }
-    g.rotateX(Math.random() * Math.PI);
-    g.rotateZ(Math.random() * Math.PI);
-    g.rotateY(Math.random() * Math.PI);
+    g.rotateX(rng() * Math.PI);
+    g.rotateZ(rng() * Math.PI);
+    g.rotateY(rng() * Math.PI);
     g.translate(x, y, z);
-    colorSolid(g, GOLD_BRIGHT);
+    colorSolid(g, GOLD_BRIGHT, rng);
     push(g);
   };
 
   // --- broken gold pieces around the base (grounded, small, mixed shapes) ---
   for (let i = 0; i < 6; i++) {
-    const ang = Math.random() * Math.PI * 2;
-    const r = 0.7 + Math.random() * 0.7;
-    const s = 0.12 + Math.random() * 0.12;
+    const ang = rng() * Math.PI * 2;
+    const r = randomRange(rng, 0.7, 1.4);
+    const s = randomRange(rng, 0.12, 0.24);
     addGoldPiece(Math.cos(ang) * r, s * 0.6, Math.sin(ang) * r, s, 10 + i);
   }
 
@@ -215,7 +217,7 @@ function buildGoldDepositGeo(): THREE.BufferGeometry {
   nuggets.forEach(([x, y, z, s], i) => addGoldPiece(x, y, z, s, 30 + i * 2.1));
 
   // --- gravel floor (flat) ---
-  const floor = buildFloorGeo();
+  const floor = buildFloorGeo(rng);
   floor.rotateX(-Math.PI / 2);
   floor.translate(0, 0.011, 0);
   push(floor);
@@ -223,7 +225,11 @@ function buildGoldDepositGeo(): THREE.BufferGeometry {
   return mergeParts(parts);
 }
 
-type Props = { position?: [number, number, number] };
+type Props = {
+  position?: [number, number, number];
+  /** Stable per-user seed. */
+  seed?: string;
+};
 
 /**
  * Stylized low-poly GOLD ORE DEPOSIT (Clash-of-Clans / Rise-of-Cultures / AoE
@@ -232,8 +238,9 @@ type Props = { position?: [number, number, number] };
  * base. ~70% stone / ~30% gold. Output is ONE merged, vertex-coloured mesh
  * (single draw call) — optimised for mobile.
  */
-export function GoldMine({ position = [0, 0, 0] }: Props) {
-  const geo = useMemo(buildGoldDepositGeo, []);
+export function GoldMine({ position = [0, 0, 0], seed = 'default-map' }: Props) {
+  const instanceSeed = `${seed}:gold-mine:${position.join(',')}`;
+  const geo = useMemo(() => buildGoldDepositGeo(instanceSeed), [instanceSeed]);
   const mat = useMemo(
     () => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
     [],

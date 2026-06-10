@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 
 import { TOTAL_H } from '@/components/tiles/GrassTile';
+import { makeRng, randomInt, randomRange, randomSign } from '@/game/random';
 
 const GRAVEL = new THREE.Color('#9a9183');
 const GRASS_BLEND = new THREE.Color('#6ABF45'); // map grass tone, for blending edges
@@ -20,7 +21,8 @@ const smooth = (a: number, b: number, v: number) => {
  * grass rings) so the patch merges with the surrounding grass instead of being a
  * hard, uniform grey square.
  */
-function buildFloorGeo(): THREE.BufferGeometry {
+function buildFloorGeo(seed: string): THREE.BufferGeometry {
+  const rng = makeRng(`${seed}:stone-mine-floor`);
   const geo = new THREE.PlaneGeometry(COLS, ROWS, 16, 24);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
@@ -31,12 +33,12 @@ function buildFloorGeo(): THREE.BufferGeometry {
   // Random grass rings biased toward the edges/corners → grass pockets.
   const rings: { x: number; y: number; r: number }[] = [];
   for (let i = 0; i < 12; i++) {
-    const sx = Math.random() < 0.5 ? -1 : 1;
-    const sy = Math.random() < 0.5 ? -1 : 1;
+    const sx = randomSign(rng);
+    const sy = randomSign(rng);
     rings.push({
-      x: sx * (0.6 + Math.random() * 0.4) * hx,
-      y: sy * (0.6 + Math.random() * 0.4) * hy,
-      r: 0.3 + Math.random() * 0.5,
+      x: sx * randomRange(rng, 0.6, 1.0) * hx,
+      y: sy * randomRange(rng, 0.6, 1.0) * hy,
+      r: randomRange(rng, 0.3, 0.8),
     });
   }
 
@@ -54,7 +56,7 @@ function buildFloorGeo(): THREE.BufferGeometry {
     }
     const gravelW = 1 - smooth(0.5, 0.9, edge); // 1 = gravel (centre), 0 = grass (rim)
     c.copy(GRASS_BLEND).lerp(GRAVEL, gravelW);
-    c.offsetHSL(0, 0, (Math.random() - 0.5) * 0.05);
+    c.offsetHSL(0, 0, (rng() - 0.5) * 0.05);
     colors[i * 3] = c.r;
     colors[i * 3 + 1] = c.g;
     colors[i * 3 + 2] = c.b;
@@ -97,24 +99,25 @@ function buildRockGeo(): THREE.BufferGeometry {
 }
 
 /** Scatter rocks over the 2×3 footprint, centred on the group origin. */
-function buildRocks(): Rock[] {
+function buildRocks(seed: string): Rock[] {
+  const rng = makeRng(`${seed}:stone-mine-rocks`);
   const out: Rock[] = [];
   const halfC = (COLS - 1) / 2;
   const halfR = (ROWS - 1) / 2;
-  const tone = () => new THREE.Color(ROCK_TONES[Math.floor(Math.random() * ROCK_TONES.length)]);
-  const rot = () => Math.random() * Math.PI * 2;
+  const tone = () => new THREE.Color(ROCK_TONES[Math.floor(rng() * ROCK_TONES.length)]);
+  const rot = () => rng() * Math.PI * 2;
 
   // small/medium rocks per cell
   for (let col = 0; col < COLS; col++) {
     for (let row = 0; row < ROWS; row++) {
       const cx = col - halfC;
       const cz = row - halfR;
-      const n = 3 + Math.floor(Math.random() * 2); // 3–4 per cell
+      const n = randomInt(rng, 3, 4); // 3–4 per cell
       for (let i = 0; i < n; i++) {
-        const s = 0.14 + Math.random() * 0.26;
+        const s = randomRange(rng, 0.14, 0.4);
         out.push({
-          x: cx + (Math.random() - 0.5) * 0.7,
-          z: cz + (Math.random() - 0.5) * 0.7,
+          x: cx + randomRange(rng, -0.35, 0.35),
+          z: cz + randomRange(rng, -0.35, 0.35),
           y: s * 0.3,
           s,
           rx: rot(), ry: rot(), rz: rot(),
@@ -125,10 +128,10 @@ function buildRocks(): Rock[] {
   }
   // a few large boulders anywhere on the patch
   for (let k = 0; k < 4; k++) {
-    const s = 0.45 + Math.random() * 0.3;
+    const s = randomRange(rng, 0.45, 0.75);
     out.push({
-      x: (Math.random() - 0.5) * COLS,
-      z: (Math.random() - 0.5) * ROWS,
+      x: randomRange(rng, -0.5, 0.5) * COLS,
+      z: randomRange(rng, -0.5, 0.5) * ROWS,
       y: s * 0.3,
       s,
       rx: rot(), ry: rot(), rz: rot(),
@@ -138,16 +141,21 @@ function buildRocks(): Rock[] {
   return out;
 }
 
-type Props = { position?: [number, number, number] };
+type Props = {
+  position?: [number, number, number];
+  /** Stable per-user seed. */
+  seed?: string;
+};
 
 /**
  * A stone mine / quarry over a 2×3 tile footprint: a gravel floor plus low-poly
  * boulders. All boulders share one geometry via an InstancedMesh (1 draw call).
  */
-export function StoneMine({ position = [0, 0, 0] }: Props) {
-  const rockGeo = useMemo(buildRockGeo, []);
-  const floorGeo = useMemo(buildFloorGeo, []);
-  const rocks = useMemo(buildRocks, []);
+export function StoneMine({ position = [0, 0, 0], seed = 'default-map' }: Props) {
+  const instanceSeed = `${seed}:stone-mine:${position.join(',')}`;
+  const rockGeo = useMemo(() => buildRockGeo(), []);
+  const floorGeo = useMemo(() => buildFloorGeo(instanceSeed), [instanceSeed]);
+  const rocks = useMemo(() => buildRocks(instanceSeed), [instanceSeed]);
   const rockMat = useMemo(() => new THREE.MeshLambertMaterial({ flatShading: true }), []);
   const ref = useRef<THREE.InstancedMesh>(null);
 

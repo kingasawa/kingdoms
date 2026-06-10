@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
 
+import { makeRng } from '@/game/random';
+
 // Sky gradient (horizon → zenith).
 const SKY_TOP = new THREE.Color('#4f9fe0');
 const SKY_HORIZON = new THREE.Color('#d6eef9');
@@ -33,7 +35,8 @@ function buildSkyDome(): THREE.BufferGeometry {
 }
 
 /** Flat ground plane mottled with grass/dirt/rock via per-vertex colours. */
-function buildGroundGeo(): THREE.BufferGeometry {
+function buildGroundGeo(seed: string): THREE.BufferGeometry {
+  const rng = makeRng(`${seed}:background-ground`);
   const geo = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE, GROUND_SEG, GROUND_SEG);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
@@ -49,7 +52,7 @@ function buildGroundGeo(): THREE.BufferGeometry {
     const t = patch * 0.5 + 0.5; // 0..1 (rock → grass)
     if (t < 0.5) c.copy(G_ROCK).lerp(G_DIRT, t / 0.5);       // rock → dirt
     else c.copy(G_DIRT).lerp(G_GRASS, (t - 0.5) / 0.5);      // dirt → grass
-    c.offsetHSL(0, 0, (Math.random() - 0.5) * 0.05);          // tiny grain
+    c.offsetHSL(0, 0, (rng() - 0.5) * 0.05);                  // tiny grain
     colors[i * 3] = c.r;
     colors[i * 3 + 1] = c.g;
     colors[i * 3 + 2] = c.b;
@@ -62,9 +65,14 @@ function buildGroundGeo(): THREE.BufferGeometry {
  * Static scenic backdrop: gradient sky dome + flat ground disc. No animation →
  * cheap. The tile map (GrassMap) sits in the centre of this same scene.
  */
-export function Background() {
-  const skyGeo = useMemo(buildSkyDome, []);
-  const groundGeo = useMemo(buildGroundGeo, []);
+type Props = {
+  /** Stable per-user seed. */
+  seed?: string;
+};
+
+export function Background({ seed = 'default-map' }: Props) {
+  const skyGeo = useMemo(() => buildSkyDome(), []);
+  const groundGeo = useMemo(() => buildGroundGeo(seed), [seed]);
 
   return (
     <group>

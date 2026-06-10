@@ -12,6 +12,7 @@ export interface PineInstance {
   z: number;
   s: number;
   r: number;
+  variant?: number;
 }
 
 /** To non-indexed + bake a solid vertex colour. */
@@ -148,7 +149,7 @@ export function InstancedPines({ trees }: { trees: PineInstance[] }) {
   // Assign a variant per tree (stable), then group tree indices by variant.
   const groups = useMemo(() => {
     const g: number[][] = variants.map(() => []);
-    trees.forEach((_, i) => g[Math.floor(Math.random() * variants.length)].push(i));
+    trees.forEach((tree, i) => g[tree.variant ?? (i % variants.length)].push(i));
     return g;
   }, [trees, variants]);
 

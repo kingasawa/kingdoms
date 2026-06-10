@@ -12,6 +12,7 @@ import { GoldMine } from '@/components/scenery/GoldMine';
 import { PineForest } from '@/components/scenery/PineForest';
 import { StoneMine } from '@/components/scenery/StoneMine';
 import { GrassMap } from '@/components/tiles/GrassMap';
+import { getOrCreateMapSeed } from '@/game/map-seed';
 
 const MAP_COLS = 20;
 const MAP_ROWS = 20;
@@ -60,6 +61,7 @@ function CanvasBridge({ invalidateRef }: { invalidateRef: MutableRefObject<(() =
 }
 
 export default function GameScreen() {
+  const [mapSeed, setMapSeed] = useState<string | null>(null);
   const target = useRef(new THREE.Vector3(0, 0, 0));
   const yaw = useRef(Math.PI / 4); // start at a pleasant iso angle
   const distance = useRef(20); // start fully zoomed out (= ZOOM_MAX); player can only zoom in first
@@ -76,6 +78,23 @@ export default function GameScreen() {
 
   // frameloop="demand": call this to request a render after any camera change.
   const invalidateRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+
+    getOrCreateMapSeed()
+      .then((seed) => {
+        if (alive) setMapSeed(seed);
+      })
+      .catch((error) => {
+        console.warn('Failed to load map seed, using session fallback.', error);
+        if (alive) setMapSeed(`session-${Date.now()}`);
+      });
+
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (Platform.OS !== 'web') {
@@ -231,6 +250,14 @@ export default function GameScreen() {
     }),
   ).current;
 
+  if (!mapSeed) {
+    return (
+      <View style={[styles.container, styles.loading]}>
+        <Text style={styles.loadingText}>Loading map...</Text>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.container} {...responder.panHandlers}>
       <Canvas frameloop="demand" camera={{ fov: 28, near: 0.1, far: 300 }}>
@@ -239,11 +266,11 @@ export default function GameScreen() {
         <color attach="background" args={[SKY_COLOR]} />
         <ambientLight intensity={0.45} />
         <directionalLight position={[8, 14, 6]} intensity={1.15} />
-        <Background />
-        <GrassMap cols={MAP_COLS} rows={MAP_ROWS} />
-        <PineForest patches={2} bound={6} exclude={reserved} />
-        <StoneMine position={STONE_POS} />
-        <GoldMine position={GOLD_POS} />
+        <Background seed={mapSeed} />
+        <GrassMap cols={MAP_COLS} rows={MAP_ROWS} seed={mapSeed} />
+        <PineForest patches={2} bound={6} exclude={reserved} seed={mapSeed} />
+        <StoneMine position={STONE_POS} seed={mapSeed} />
+        <GoldMine position={GOLD_POS} seed={mapSeed} />
         <CityCamera target={target} yaw={yaw} distance={distance} />
       </Canvas>
 
@@ -287,5 +314,14 @@ const styles = StyleSheet.create({
     fontSize: 26,
     fontWeight: '700',
     lineHeight: 28,
+  },
+  loading: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingText: {
+    color: '#315063',
+    fontSize: 16,
+    fontWeight: '700',
   },
 });
