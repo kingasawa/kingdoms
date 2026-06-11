@@ -25,16 +25,9 @@ import { buildWavyBoxGeometry } from './WavyBoxGeometry';
 
 const TILE = 1; // tile footprint (1×1)
 
-const GRASS_BASE = new THREE.Color('#69B943');
-const GRASS_WARM = new THREE.Color('#7AC653');
-const GRASS_COOL = new THREE.Color('#549E3F');
-const GRASS_DRY = new THREE.Color('#8ABF5A');
-
-type GrassColorField = {
-  ox: number;
-  oz: number;
-  phase: number;
-};
+// One base grass tone for the whole map; tiles only vary by a tiny amount so
+// the field reads as uniform instead of patchy.
+const GRASS_BASE = new THREE.Color('#6ABF45');
 
 /** Fills a solid vertex colour on every vertex. */
 function bakeSolidColor(geo: THREE.BufferGeometry, hex: string) {
@@ -49,42 +42,14 @@ function bakeSolidColor(geo: THREE.BufferGeometry, hex: string) {
   geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
 }
 
-function grassBlend(x: number, z: number, field: GrassColorField): THREE.Color {
-  const px = x + field.ox;
-  const pz = z + field.oz;
-  const broad =
-    0.55 * Math.sin(px * 0.42 + field.phase) * Math.cos(pz * 0.36 - field.phase * 0.7) +
-    0.45 * Math.sin((px + pz) * 0.25 + field.phase * 1.8);
-  const fine =
-    0.5 * Math.sin(px * 1.35 + pz * 0.22 + field.phase * 0.4) +
-    0.5 * Math.cos(pz * 1.12 - px * 0.18 + field.phase);
-
-  const color = GRASS_BASE.clone();
-  color.lerp(GRASS_COOL, THREE.MathUtils.smoothstep(-broad, 0.15, 0.85) * 0.28);
-  color.lerp(GRASS_WARM, THREE.MathUtils.smoothstep(broad, 0.2, 0.95) * 0.22);
-  color.lerp(GRASS_DRY, THREE.MathUtils.smoothstep(fine, 0.55, 0.95) * 0.08);
-  return color;
-}
-
-function bakeGrassFieldColor(geo: THREE.BufferGeometry, ox: number, oz: number, field: GrassColorField) {
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  const ao = geo.attributes.color as THREE.BufferAttribute | undefined;
-  const colors = new Float32Array(pos.count * 3);
-
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i) + ox;
-    const z = pos.getZ(i) + oz;
-    const y = pos.getY(i);
-    const color = grassBlend(x, z, field);
-    const shade = ao ? ao.getX(i) : 1;
-    const sideShade = y < GRASS_H * 0.35 ? 0.92 : 1;
-
-    colors[i * 3] = color.r * shade * sideShade;
-    colors[i * 3 + 1] = color.g * shade * sideShade;
-    colors[i * 3 + 2] = color.b * shade * sideShade;
+/** Multiplies an existing vertex colour (e.g. AO) by a tint. */
+function multiplyColor(geo: THREE.BufferGeometry, color: THREE.Color) {
+  const col = color;
+  const c = geo.attributes.color as THREE.BufferAttribute;
+  for (let i = 0; i < c.count; i++) {
+    c.setXYZ(i, c.getX(i) * col.r, c.getY(i) * col.g, c.getZ(i) * col.b);
   }
-
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  c.needsUpdate = true;
 }
 
 function toNonIndexed(geo: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -144,16 +109,16 @@ export function GrassMap({ cols = 10, rows = 10, seed = 'default-map', ...props 
       for (let gz = 0; gz < rows; gz++) {
         const ox = (gx - halfX) * TILE;
         const oz = (gz - halfZ) * TILE;
-        // Tiny per-tile HSL jitter around the shared base → near-uniform tone.
+        // Tiny per-tile HSL jitter around the shared base -> near-uniform tone.
         const tint = GRASS_BASE.clone().offsetHSL(
-          (rng() - 0.5) * 0.015, // hue  ±0.0075
-          (rng() - 0.5) * 0.04,  // sat  ±0.02
-          (rng() - 0.5) * 0.03,  // light ±0.015
+          (rng() - 0.5) * 0.015, // hue +/-0.0075
+          (rng() - 0.5) * 0.04,  // sat +/-0.02
+          (rng() - 0.5) * 0.03,  // light +/-0.015
         );
         // Only a few tiles (~12%) have pebbles, and just 1–3 when they do.
         const stoneCount = rng() < 0.12 ? randomInt(rng, 1, 3) : 0;
 
-        // Grass cap — AO baked as vertex colour, then tinted.
+        // Grass cap: AO baked as vertex colour, then tinted.
         const grass = buildWavyBoxGeometry({
           height: GRASS_H, amplitudeTop: 0, amplitudeBottom: AMP_GRASS_DIRT,
           aoBottom: AO_BOTTOM, ...WAVE,
