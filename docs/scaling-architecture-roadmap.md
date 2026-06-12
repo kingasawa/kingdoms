@@ -46,10 +46,23 @@
   5 silhouette (Tall/Wide/Young/Old/Bent) — thân dày, tán nhiều tầng biến dạng (nón wobble
   bất đối xứng), 5 tông xanh, có lean. Mỗi cây gán biến thể ngẫu nhiên; render 1 InstancedMesh
   / biến thể → **≤ 5 draw call cho TOÀN BỘ cây**. Dùng chung cho:
-  - cụm rải lẻ ở giữa (`buildTreeClusters` trong `index.tsx`),
-  - **rừng thông** `components/scenery/PineForest.tsx`: vài cụm ngẫu nhiên ở góc/cạnh
-    map (`patches`, `bound`), mỗi cụm là blob ô liền kề (`randomCluster`).
+  - **rừng thông** `components/scenery/PineForest.tsx`: 1 blob 45 ô liền kề
+    (`buildConnectedCells`), **tự đặt trong map** qua `bound` (anchor bị kẹp
+    `bound - extent`, nên KHÔNG tràn mép map). **Không** dùng hệ 8 điểm cạnh — hệ
+    đó chỉ dành cho mỏ đá/vàng (`EDGE_POINTS` trong `index.tsx`).
   Đây là mẫu instancing đúng hướng roadmap — dùng lại khi cần nhiều cây/công trình lặp.
+  - **Sống động:** lá cây đung đưa bằng **vertex shader** (`onBeforeCompile`, uniform `uTime`,
+    lệch pha theo `instanceMatrix` từng cây) + **baked AO** (đáy tối dần) cho chiều sâu.
+    Driver `<PineSway/>` advance `uTime` và `invalidate()` ở **~30fps** (giữ `frameloop="demand"`,
+    sống động mà ~nửa điện so với 60fps). Mines KHÔNG sway (material riêng).
+
+### Hướng "1 góc + sống động" (đang theo)
+- Mục tiêu: camera góc cố định, bù lại bằng **chuyển động rẻ** cho cảnh "sống" (đẹp hơn xoay-tĩnh).
+- Quy tắc chuyển động: chỉ kỹ thuật **rẻ** (vertex-sway, UV-scroll, sprite flipbook), **cap ~30fps**,
+  ưu tiên animate vật trong khung nhìn. Cảnh nhẹ (low-poly/vertex-color) nên render liên tục 30fps vẫn mát.
+- ✅ Đã làm: baked AO + vertex-sway lá thông (cap 30fps).
+- ⏳ Tiếp theo: **blob shadow** (quad bóng mờ dưới cây/mỏ — định vị trên đất) → **billboard cây/đá**
+  (sprite render từ góc cố định, facing-camera; công trình giữ 3D) → khói/nước/nhân vật.
 - **Mỏ đá** (`components/scenery/StoneMine.tsx`): footprint 2×3 ô, nền sỏi (vertex-color,
   **cạnh/góc tan dần vào cỏ** qua viền bất quy tắc + vòng cỏ ngẫu nhiên để merge với cảnh)
   + tảng đá low-poly (icosahedron jitter) rải bằng InstancedMesh (1 draw call), màu đá

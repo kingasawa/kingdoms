@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useThree } from '@react-three/fiber/native';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 
 import { TOTAL_H } from '@/components/tiles/GrassTile';
@@ -6,6 +7,9 @@ import { TOTAL_H } from '@/components/tiles/GrassTile';
 const TRUNK = '#6b4a28';
 // 5 green variations (dark → light).
 const GREENS = ['#356b2c', '#447f38', '#549444', '#65aa52', '#79bd63'];
+
+// Shared time uniform driving the foliage sway (advanced by <PineSway/>).
+const swayUniform = { value: 0 };
 
 export interface PineInstance {
   x: number;
@@ -131,7 +135,41 @@ function buildVariantGeo(cfg: Variant): THREE.BufferGeometry {
   }
 
   if (cfg.lean) parts.forEach((p) => p.rotateZ(cfg.lean)); // bend the whole tree around its base
-  return mergeParts(parts);
+  const merged = mergeParts(parts);
+
+  // Baked AO: darken lower vertices for contact/depth (correct at any camera angle).
+  merged.computeBoundingBox();
+  const maxY = merged.boundingBox!.max.y || 1;
+  const cAttr = merged.attributes.color as THREE.BufferAttribute;
+  const pAttr = merged.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < cAttr.count; i++) {
+    const f = 0.6 + 0.4 * Math.min(1, Math.max(0, pAttr.getY(i) / maxY));
+    cAttr.setXYZ(i, cAttr.getX(i) * f, cAttr.getY(i) * f, cAttr.getZ(i) * f);
+  }
+  return merged;
+}
+
+/** Drives the foliage sway at a capped ~30fps — alive without full 60fps power. */
+function PineSway() {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    let raf = 0;
+    let last = 0;
+    const start = Date.now();
+    const interval = 1000 / 30; // cap at 30fps
+    const tick = () => {
+      const now = Date.now();
+      if (now - last >= interval) {
+        last = now;
+        swayUniform.value = (now - start) / 1000;
+        invalidate(); // render this frame (frameloop="demand")
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, [invalidate]);
+  return null;
 }
 
 /**
@@ -141,10 +179,27 @@ function buildVariantGeo(cfg: Variant): THREE.BufferGeometry {
  */
 export function InstancedPines({ trees }: { trees: PineInstance[] }) {
   const variants = useMemo(() => VARIANTS.map(buildVariantGeo), []);
-  const mat = useMemo(
-    () => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
-    [],
-  );
+  const mat = useMemo(() => {
+    const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    // Foliage sway: displace upper vertices horizontally over time (GPU vertex shader,
+    // no per-frame JS). Phase varies per instance so trees don't sway in unison.
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = swayUniform;
+      shader.vertexShader =
+        'uniform float uTime;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           float swayH = clamp(transformed.y / 1.5, 0.0, 1.0);
+           float ph = instanceMatrix[3][0] * 0.7 + instanceMatrix[3][2] * 0.9;
+           float sway = sin(uTime * 1.6 + ph) * 0.5 + sin(uTime * 0.9 + ph * 1.7) * 0.5;
+           transformed.x += sway * swayH * swayH * 0.06;
+           transformed.z += cos(uTime * 1.3 + ph) * swayH * swayH * 0.04;`,
+        );
+    };
+    m.customProgramCacheKey = () => 'pine-sway';
+    return m;
+  }, []);
 
   // Assign a variant per tree (stable), then group tree indices by variant.
   const groups = useMemo(() => {
@@ -182,6 +237,7 @@ export function InstancedPines({ trees }: { trees: PineInstance[] }) {
 
   return (
     <group position={[0, TOTAL_H / 2, 0]}>
+      <PineSway />
       {variants.map((geo, v) =>
         groups[v].length > 0 ? (
           <instancedMesh

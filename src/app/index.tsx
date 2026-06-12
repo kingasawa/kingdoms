@@ -65,11 +65,13 @@ const CONTROL_ITEMS = [
 ] as const;
 const CONTROL_BAR_SOURCE = require('../../assets/images/controls/wooden_control_bar.png');
 
+// Tạm ẩn thanh control xây dựng (Base/Army/Defence/Resource/Tech). Đặt true để bật lại.
+const SHOW_BUILD_CONTROLS = false;
+
 // Sky background colour for the scene.
 const SKY_COLOR = '#aadcf0';
 
 type ResourceLayout = {
-  forest: [number, number];
   stone: [number, number, number];
   gold: [number, number, number];
 };
@@ -95,9 +97,8 @@ function buildResourceLayout(seed: string): ResourceLayout {
     [points[i], points[j]] = [points[j], points[i]];
   }
 
-  const [forest, stone, gold] = points;
+  const [stone, gold] = points;
   return {
-    forest,
     stone: [stone[0], 0, stone[1]],
     gold: [gold[0], 0, gold[1]],
   };
@@ -356,13 +357,14 @@ export default function GameScreen() {
         <directionalLight position={[8, 14, 6]} intensity={1.15} />
         <Background seed={mapSeed} />
         <GrassMap cols={MAP_COLS} rows={MAP_ROWS} seed={mapSeed} />
-        <PineForest bound={7} center={resourceLayout.forest} exclude={reserved} seed={mapSeed} />
+        <PineForest bound={7} exclude={reserved} seed={mapSeed} />
         <StoneMine position={resourceLayout.stone} seed={mapSeed} />
         <GoldMine position={resourceLayout.gold} seed={mapSeed} />
         <CityCamera target={target} yaw={yaw} distance={distance} />
       </Canvas>
 
-      {/* On-screen controls — taps don't reach the pan responder thanks to box-none. */}
+      {/* Build control bar (Base/Army/Defence/Resource/Tech) — temporarily hidden. */}
+      {SHOW_BUILD_CONTROLS && (
       <View
         style={[
           styles.bottomControls,
@@ -412,6 +414,7 @@ export default function GameScreen() {
           ))}
         </View>
       </View>
+      )}
 
       {/* On-screen camera controls - taps don't reach the pan responder thanks to box-none. */}
       <View
